@@ -20,8 +20,30 @@ fun alertsPerWindow(c: Config): Int {
     return if (span == 0) (1439 / c.interval) + 1 else span / c.interval + 1
 }
 
-/** Proximo aviso estritamente depois de [after]; null se nenhum dia estiver marcado. */
+/** O minuto do dia cai no sono diario? O inicio ja silencia; o fim ja volta a avisar. */
+fun asleep(c: Config, minuteOfDay: Int): Boolean {
+    val len = (c.sleepEnd - c.sleepStart + 1440) % 1440
+    return c.sleepOn && (minuteOfDay - c.sleepStart + 1440) % 1440 < len
+}
+
+/** Avisos do periodo que nao caem no sono. */
+fun alertsAwake(c: Config): Int =
+    (0 until alertsPerWindow(c)).count { !asleep(c, (c.startMin + it * c.interval) % 1440) }
+
+/** Proximo aviso depois de [after], pulando o sono; null se nunca houver aviso. */
 fun nextLocal(after: LocalDateTime, c: Config): LocalDateTime? {
+    var from = after
+    repeat(20) {
+        val t = nextIgnoringSleep(from, c) ?: return null
+        val minute = t.hour * 60 + t.minute
+        if (!asleep(c, minute)) return t
+        // Salta direto para o fim do sono; um aviso exatamente nessa hora ja vale.
+        from = t.plusMinutes(((c.sleepEnd - minute + 1440) % 1440).toLong()).minusNanos(1)
+    }
+    return null
+}
+
+private fun nextIgnoringSleep(after: LocalDateTime, c: Config): LocalDateTime? {
     val count = alertsPerWindow(c)
     for (d in -1L..8L) {
         val day = after.toLocalDate().plusDays(d)

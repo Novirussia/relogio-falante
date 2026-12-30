@@ -21,6 +21,10 @@ data class Config(
     val whenPlaying: WhenPlaying = WhenPlaying.LOW,
     val pauseUntil: Long = 0L,
     val lastPause: Int = 60,
+    /** Sono diario: nenhum aviso de [sleepStart] ate antes de [sleepEnd]. */
+    val sleepOn: Boolean = false,
+    val sleepStart: Int = 2 * 60,
+    val sleepEnd: Int = 6 * 60,
 ) {
     fun paused(now: Long) = pauseUntil > now
 }
@@ -43,6 +47,9 @@ object Store {
             whenPlaying = WhenPlaying.entries.getOrElse(p.getInt("playing", 0)) { d.whenPlaying },
             pauseUntil = p.getLong("pause", 0L),
             lastPause = p.getInt("lastPause", d.lastPause),
+            sleepOn = p.getBoolean("sleepOn", d.sleepOn),
+            sleepStart = p.getInt("sleepStart", d.sleepStart),
+            sleepEnd = p.getInt("sleepEnd", d.sleepEnd),
         )
     }
 
@@ -60,6 +67,9 @@ object Store {
             .putInt("playing", v.whenPlaying.ordinal)
             .putLong("pause", v.pauseUntil)
             .putInt("lastPause", v.lastPause)
+            .putBoolean("sleepOn", v.sleepOn)
+            .putInt("sleepStart", v.sleepStart)
+            .putInt("sleepEnd", v.sleepEnd)
             .apply()
         Scheduler.reschedule(c)
     }

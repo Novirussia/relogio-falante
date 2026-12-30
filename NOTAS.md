@@ -1,10 +1,6 @@
-Primeira versão do Relógio Falante, para Android 8.0 ou mais novo.
+Novidades da versão 1.1:
 
-- Bipa e fala a hora no intervalo e na faixa de horário escolhidos
-- Não pausa música, vídeo ou jogo: fala baixinho por cima
-- Função sono, que pausa os avisos e volta sozinha
-- Não usa internet, microfone nem localização
+- Sono com horário marcado: escolha a hora de parar e a de voltar (exemplo: das 02:00 às 06:00), repetindo todo dia
+- A pausa rápida continua, agora com o nome "Pausar só agora"
 
-Para instalar, baixe o arquivo `.apk` abaixo e abra no celular. Em Xiaomi, libere a bateria e ligue o Início automático.
-
-Versão de teste, ainda não verificada em muitos aparelhos.
+Para atualizar, baixe o arquivo `.apk` abaixo e instale por cima. As configurações são mantidas.

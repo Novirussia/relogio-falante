@@ -7,6 +7,7 @@ import android.content.Context
 import android.content.Intent
 import android.os.Build
 import android.util.Log
+import java.time.LocalTime
 import java.time.ZoneId
 
 object Scheduler {
@@ -41,6 +42,8 @@ class AlarmReceiver : BroadcastReceiver() {
         Scheduler.reschedule(context)
         // Se o sistema atrasou demais, melhor pular do que falar fora de hora.
         if (!cfg.enabled || cfg.paused(now) || now - at > 10 * 60_000L) return
+        val t = LocalTime.now()
+        if (asleep(cfg, t.hour * 60 + t.minute)) return
         try {
             SpeakService.start(context, false)
         } catch (e: RuntimeException) {

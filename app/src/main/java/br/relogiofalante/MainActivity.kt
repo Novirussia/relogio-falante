@@ -98,8 +98,10 @@ class MainActivity : Activity() {
         val next = nextMillis(now, ZoneId.systemDefault(), cfg)
         statusView.text = when {
             !cfg.enabled -> "Desligado"
-            next == null -> "Escolha pelo menos um dia"
+            next == null -> if (cfg.days == 0) "Escolha pelo menos um dia" else "O sono cobre todos os avisos"
             cfg.paused(now) -> "Em sono. Volta às ${clock(cfg.pauseUntil)}\nPróximo aviso: ${describe(next)}"
+            asleep(cfg, LocalTime.now().let { it.hour * 60 + it.minute }) ->
+                "Em sono até ${clockMin(cfg.sleepEnd)}\nPróximo aviso: ${describe(next)}"
             else -> "Próximo aviso: ${describe(next)}"
         }
     }
@@ -136,7 +138,7 @@ class MainActivity : Activity() {
                 chip("Das ${clockMin(cfg.startMin)}", false) { pickTime(cfg.startMin) { change(cfg.copy(startMin = it)) } },
                 chip("Às ${clockMin(cfg.endMin)}", false) { pickTime(cfg.endMin) { change(cfg.copy(endMin = it)) } },
             ))
-            val n = alertsPerWindow(cfg)
+            val n = alertsAwake(cfg)
             val whole = if (spanMinutes(cfg) == 0) "O dia inteiro. " else ""
             box.addView(text("$whole$n ${if (n == 1) "aviso" else "avisos"} por período, contados a partir das ${clockMin(cfg.startMin)}.", 13f, soft), spaced(10))
         }
@@ -151,7 +153,27 @@ class MainActivity : Activity() {
             }), spaced(8))
         }
 
-        if (cfg.enabled) section("Sono") { box ->
+        section("Sono todo dia") { box ->
+            box.addView(row(
+                chip("Desligado", !cfg.sleepOn) { change(cfg.copy(sleepOn = false)) },
+                chip("Ligado", cfg.sleepOn) { change(cfg.copy(sleepOn = true)) },
+            ))
+            if (cfg.sleepOn) {
+                box.addView(row(
+                    chip("Para às ${clockMin(cfg.sleepStart)}", false) { pickTime(cfg.sleepStart) { change(cfg.copy(sleepStart = it)) } },
+                    chip("Volta às ${clockMin(cfg.sleepEnd)}", false) { pickTime(cfg.sleepEnd) { change(cfg.copy(sleepEnd = it)) } },
+                ), spaced(8))
+                box.addView(text(
+                    if (cfg.sleepStart == cfg.sleepEnd) "Escolha horários diferentes para o sono funcionar."
+                    else "Silêncio das ${clockMin(cfg.sleepStart)} até as ${clockMin(cfg.sleepEnd)}. Às ${clockMin(cfg.sleepEnd)} ele já pode avisar.",
+                    13f, soft
+                ), spaced(10))
+            } else {
+                box.addView(text("Ligue para escolher a hora de parar e a de voltar.", 13f, soft), spaced(10))
+            }
+        }
+
+        if (cfg.enabled) section("Pausar só agora") { box ->
             if (wasPaused) {
                 box.addView(text("Pausado até ${clock(cfg.pauseUntil)}. Depois volta sozinho.", 15f, ink))
                 box.addView(button("Voltar agora", false) { change(cfg.copy(pauseUntil = 0L)) }, spaced(12))

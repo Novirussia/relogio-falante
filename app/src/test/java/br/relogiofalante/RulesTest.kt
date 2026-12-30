@@ -83,4 +83,22 @@ class RulesTest {
             assertTrue(Beep.samples(i).maxOf { it.toInt() } in 20000..32767)
         }
     }
+
+    @Test fun sonoDiarioDas2As6() {
+        val s = c.copy(sleepOn = true)
+        assertEquals(8, alertsAwake(s))
+        val hours = mutableListOf<Int>()
+        var x = t("2026-12-29T21:33:00")
+        repeat(9) { x = nextLocal(x, s)!!; hours += x.hour }
+        assertEquals(listOf(22, 23, 0, 1, 6, 7, 8, 9, 22), hours)
+        assertEquals(12, alertsAwake(s.copy(sleepOn = false)))
+    }
+
+    @Test fun sonoViraANoiteOuCobreTudo() {
+        val s = c.copy(sleepOn = true, sleepStart = 23 * 60, sleepEnd = 5 * 60 + 30)
+        assertEquals(t("2026-12-30T06:00:00"), nextLocal(t("2026-12-29T22:00:00"), s))
+        assertNull(nextLocal(t("2026-12-29T12:00:00"), s.copy(sleepStart = 21 * 60, sleepEnd = 10 * 60)))
+        assertEquals(12, alertsAwake(s.copy(sleepStart = 120, sleepEnd = 120)))
+        assertEquals(ms("2026-12-30T06:00:00"), nextMillis(ms("2026-12-29T22:30:00"), z, c.copy(sleepOn = true, pauseUntil = ms("2026-12-30T03:00:00"))))
+    }
 }
