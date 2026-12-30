@@ -243,6 +243,8 @@ class MainActivity : Activity() {
                 choose("Tipo de bipe", Beep.NAMES, cfg.beep) { change(cfg.copy(beep = it)) }
             })
             divider(box)
+            box.addView(switchRow("Vibrar junto", cfg.vibrate, 17f) { change(cfg.copy(vibrate = it)) })
+            divider(box)
             val playing = listOf("Fala baixinho", "Só bipe", "Fica mudo")
             box.addView(row("Com som tocando", playing[cfg.whenPlaying.ordinal]) {
                 choose("Se já tiver som tocando", playing, cfg.whenPlaying.ordinal) {
@@ -433,11 +435,11 @@ class MainActivity : Activity() {
         setOnClickListener { click() }
     }
 
-    private fun switchRow(label: String, on: Boolean, change: (Boolean) -> Unit) = Switch(this).apply {
+    private fun switchRow(label: String, on: Boolean, size: Float = 19f, change: (Boolean) -> Unit) = Switch(this).apply {
         text = label
-        textSize = 19f
+        textSize = size
         setTextColor(ink)
-        minHeight = dp(66)
+        minHeight = dp(58)
         isChecked = on
         setOnCheckedChangeListener { _, v -> change(v) }
     }

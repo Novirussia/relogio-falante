@@ -17,6 +17,8 @@ import android.os.Handler
 import android.os.IBinder
 import android.os.Looper
 import android.os.PowerManager
+import android.os.VibrationEffect
+import android.os.Vibrator
 import android.speech.tts.TextToSpeech
 import android.speech.tts.UtteranceProgressListener
 import android.widget.Toast
@@ -88,6 +90,7 @@ class SpeakService : Service() {
         main.postDelayed({ finish() }, 45_000L)
         // A voz e preparada enquanto o bipe toca.
         if (plan.voice) prepareVoice() else voiceFailed = true
+        if (cfg.vibrate) buzz()
         if (plan.beep) playBeep() else beepDone = true
         return START_NOT_STICKY
     }
@@ -139,6 +142,17 @@ class SpeakService : Service() {
         } catch (e: Exception) {
             main.post { then() }
         }
+    }
+
+    /** Tres pulsos no ritmo do bipe triplo; como alarme, vale tambem com a tela apagada. */
+    @Suppress("DEPRECATION")
+    private fun buzz() {
+        val v = getSystemService(Vibrator::class.java) ?: return
+        if (!v.hasVibrator()) return
+        v.vibrate(
+            VibrationEffect.createWaveform(longArrayOf(0, 180, 90, 180, 90, 180), -1),
+            AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_ALARM).build()
+        )
     }
 
     private fun playBeep() {

@@ -18,6 +18,7 @@ data class Config(
     val beep: Int = 0,
     val beepVolume: Int = 100,
     val voiceVolume: Int = 65,
+    val vibrate: Boolean = true,
     val mode: Mode = Mode.BOTH,
     val whenPlaying: WhenPlaying = WhenPlaying.LOW,
     val pauseUntil: Long = 0L,
@@ -45,6 +46,7 @@ object Store {
             beep = p.getInt("beepType", d.beep),
             beepVolume = p.getInt("beepVolume", d.beepVolume),
             voiceVolume = p.getInt("voiceVolume", d.voiceVolume),
+            vibrate = p.getBoolean("vibrate", d.vibrate),
             mode = Mode.entries.getOrElse(p.getInt("mode", 0)) { d.mode },
             whenPlaying = WhenPlaying.entries.getOrElse(p.getInt("playing", 0)) { d.whenPlaying },
             pauseUntil = p.getLong("pause", 0L),
@@ -66,6 +68,7 @@ object Store {
             .putInt("beepType", v.beep)
             .putInt("beepVolume", v.beepVolume)
             .putInt("voiceVolume", v.voiceVolume)
+            .putBoolean("vibrate", v.vibrate)
             .putInt("mode", v.mode.ordinal)
             .putInt("playing", v.whenPlaying.ordinal)
             .putLong("pause", v.pauseUntil)
