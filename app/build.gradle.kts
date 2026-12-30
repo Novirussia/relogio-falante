@@ -10,8 +10,8 @@ android {
         applicationId = "br.relogiofalante"
         minSdk = 26
         targetSdk = 34
-        versionCode = 5
-        versionName = "1.2"
+        versionCode = 6
+        versionName = "1.3"
     }
     signingConfigs {
         // Chave fixa de teste: permite instalar uma versao nova por cima da antiga.

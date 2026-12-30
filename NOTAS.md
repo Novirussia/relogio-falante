@@ -1,10 +1,8 @@
-Novidades da versão 1.2:
+Novidades da versão 1.3:
 
-- Tela principal refeita: menos botões e uma linha do tempo que mostra quando ele fala e quando dorme
-- Sono com horário marcado: escolha a hora de parar e a de voltar (exemplo: das 02:00 às 06:00), repetindo todo dia
-- Bipe triplo bem mais forte, com volume separado do volume da voz
-- Vibra junto com o bipe (dá para desligar)
-- Som, dias e bateria foram para uma tela separada
-- Corrige as cores alteradas pelo modo escuro da Xiaomi
+- Botão **24 horas**: avisa o dia inteiro, sem escolher início e fim
+- **Vários sonos**: toque em "+ Adicionar outro sono" (até 5)
+- **Dias da semana**: todos seguem o padrão, e cada dia pode ter horário próprio ou ficar desligado
+- "Começa" e "Termina" viraram "Primeiro aviso" e "Último aviso"
 
 Para atualizar, baixe o arquivo `.apk` abaixo e instale por cima. As configurações são mantidas.

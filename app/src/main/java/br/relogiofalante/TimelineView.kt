@@ -9,7 +9,7 @@ import android.view.View
 
 /** Desenha o periodo inteiro: um ponto por aviso e a faixa em que ele dorme. */
 @SuppressLint("ViewConstructor")
-class TimelineView(context: Context, private val cfg: Config) : View(context) {
+class TimelineView(context: Context, private val cfg: Config, private val rule: Rule) : View(context) {
     private val d = resources.displayMetrics.density
     private val paint = Paint(Paint.ANTI_ALIAS_FLAG)
     private val on = Color.parseColor(if (cfg.enabled) "#FFB454" else "#AEB8CA")
@@ -23,7 +23,7 @@ class TimelineView(context: Context, private val cfg: Config) : View(context) {
     }
 
     override fun onDraw(canvas: Canvas) {
-        val span = spanMinutes(cfg).let { if (it == 0) 1440 else it }
+        val span = spanMinutes(rule)
         val left = 10 * d
         val usable = width - 2 * left
         val y = 24 * d
@@ -33,20 +33,20 @@ class TimelineView(context: Context, private val cfg: Config) : View(context) {
         canvas.drawRoundRect(left, y - d, width - left, y + d, d, d, paint)
 
         paint.color = night
-        for (r in sleepRuns(cfg)) {
+        for (r in sleepRuns(cfg, rule)) {
             // Termina antes do ponto da volta, para nao encobrir o aviso.
             val end = maxOf(x(r.last) - 9 * d, x(r.first) + 4 * d)
             canvas.drawRoundRect(x(r.first) - 7 * d, y - 11 * d, end, y + 11 * d, 11 * d, 11 * d, paint)
         }
 
-        val count = alertsPerWindow(cfg)
-        val wholeHours = cfg.interval % 60 == 0 && cfg.startMin % 60 == 0
+        val alerts = alertMinutes(rule)
+        val count = alerts.size
+        val wholeHours = alerts.all { it % 60 == 0 }
         val all = wholeHours && count <= 13
         paint.textSize = 12 * d
         paint.textAlign = Paint.Align.CENTER
-        for (i in 0 until count) {
-            val off = i * cfg.interval
-            val min = (cfg.startMin + off) % 1440
+        alerts.forEachIndexed { i, min ->
+            val off = i * rule.interval
             val quiet = asleep(cfg, min)
             if (!quiet) {
                 paint.color = on
@@ -60,9 +60,9 @@ class TimelineView(context: Context, private val cfg: Config) : View(context) {
         if (!all) {
             paint.color = label
             paint.textAlign = Paint.Align.LEFT
-            canvas.drawText(clockMin(cfg.startMin), 0f, y + 30 * d, paint)
+            canvas.drawText(if (rule.allDay) "00:00" else clockMin(rule.startMin), 0f, y + 30 * d, paint)
             paint.textAlign = Paint.Align.RIGHT
-            canvas.drawText(clockMin(cfg.endMin), width.toFloat(), y + 30 * d, paint)
+            canvas.drawText(if (rule.allDay) "24:00" else clockMin(rule.endMin), width.toFloat(), y + 30 * d, paint)
         }
     }
 }

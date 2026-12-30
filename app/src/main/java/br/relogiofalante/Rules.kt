@@ -1,9 +1,9 @@
 package br.relogiofalante
 
-import java.time.Duration
 import java.time.Instant
 import java.time.LocalDateTime
 import java.time.ZoneId
+import java.time.temporal.ChronoUnit
 
 // Regras puras (sem Android), cobertas pelos testes.
 
@@ -11,28 +11,36 @@ import java.time.ZoneId
 const val MIN_INTERVAL = 10
 const val MAX_INTERVAL = 720
 
-/** Duracao do periodo em minutos. Inicio igual ao fim = o dia inteiro. */
-fun spanMinutes(c: Config): Int = (c.endMin - c.startMin + 1440) % 1440
+private fun Rule.start() = if (allDay) 0 else startMin
 
-/** Quantos avisos cabem em um periodo. */
-fun alertsPerWindow(c: Config): Int {
-    val span = spanMinutes(c)
-    return if (span == 0) (1439 / c.interval) + 1 else span / c.interval + 1
+/** Duracao do periodo em minutos. Inicio igual ao fim tambem vale como 24 horas. */
+fun spanMinutes(r: Rule): Int =
+    if (r.allDay || r.startMin == r.endMin) 1439 else (r.endMin - r.startMin + 1440) % 1440
+
+/** Minutos do dia em que o periodo avisa, em ordem, sem considerar o sono. */
+fun alertMinutes(r: Rule): List<Int> =
+    (0..spanMinutes(r) step r.interval).map { (r.start() + it) % 1440 }
+
+private fun hits(r: Rule, minute: Int): Boolean {
+    val off = (minute - r.start() + 1440) % 1440
+    return off <= spanMinutes(r) && off % r.interval == 0
 }
 
-/** O minuto do dia cai no sono diario? O inicio ja silencia; o fim ja volta a avisar. */
-fun asleep(c: Config, minuteOfDay: Int): Boolean {
-    val len = (c.sleepEnd - c.sleepStart + 1440) % 1440
-    return c.sleepOn && (minuteOfDay - c.sleepStart + 1440) % 1440 < len
+/** O minuto cai em algum sono? O inicio ja silencia; o fim ja volta a avisar. */
+fun asleep(c: Config, minuteOfDay: Int): Boolean = c.sleeps.any {
+    (minuteOfDay - it.start + 1440) % 1440 < (it.end - it.start + 1440) % 1440
 }
+
+/** Avisos do periodo que nao caem no sono. */
+fun alertsAwake(c: Config, r: Rule): Int = alertMinutes(r).count { !asleep(c, it) }
 
 /** Trechos do periodo cobertos pelo sono, em minutos desde o inicio. */
-fun sleepRuns(c: Config): List<IntRange> {
-    val span = spanMinutes(c).let { if (it == 0) 1439 else it }
+fun sleepRuns(c: Config, r: Rule): List<IntRange> {
+    val span = spanMinutes(r)
     val runs = mutableListOf<IntRange>()
     var from = -1
     for (m in 0..span + 1) {
-        val quiet = m <= span && asleep(c, (c.startMin + m) % 1440)
+        val quiet = m <= span && asleep(c, (r.start() + m) % 1440)
         if (quiet && from < 0) from = m
         if (!quiet && from >= 0) {
             runs += from until m
@@ -42,35 +50,49 @@ fun sleepRuns(c: Config): List<IntRange> {
     return runs
 }
 
-/** Avisos do periodo que nao caem no sono. */
-fun alertsAwake(c: Config): Int =
-    (0 until alertsPerWindow(c)).count { !asleep(c, (c.startMin + it * c.interval) % 1440) }
+/**
+ * Avisa neste minuto deste dia (0 = segunda)? Cada dia vale da meia-noite a meia-noite.
+ * So um horario proprio que vira a noite continua na madrugada do dia seguinte.
+ */
+fun alertAt(c: Config, day: Int, minute: Int): Boolean {
+    if (asleep(c, minute)) return false
+    val before = (day + 6) % 7
+    val spill = c.custom[before]
+    if (spill != null && c.dayOn(before) && minute < spill.start() && hits(spill, minute)) return true
+    if (!c.dayOn(day)) return false
+    val own = c.custom[day] ?: return hits(c.base, minute)
+    return minute >= own.start() && hits(own, minute)
+}
 
-/** Proximo aviso depois de [after], pulando o sono; null se nunca houver aviso. */
+/** Proximo aviso estritamente depois de [after]; null se nunca houver aviso. */
 fun nextLocal(after: LocalDateTime, c: Config): LocalDateTime? {
-    var from = after
-    repeat(20) {
-        val t = nextIgnoringSleep(from, c) ?: return null
-        val minute = t.hour * 60 + t.minute
-        if (!asleep(c, minute)) return t
-        // Salta direto para o fim do sono; um aviso exatamente nessa hora ja vale.
-        from = t.plusMinutes(((c.sleepEnd - minute + 1440) % 1440).toLong()).minusNanos(1)
+    val base = after.truncatedTo(ChronoUnit.MINUTES)
+    val day = base.dayOfWeek.value - 1
+    val minute = base.hour * 60 + base.minute
+    for (i in 1..8 * 1440) {
+        val m = minute + i
+        if (alertAt(c, (day + m / 1440) % 7, m % 1440)) return base.plusMinutes(i.toLong())
     }
     return null
 }
 
-private fun nextIgnoringSleep(after: LocalDateTime, c: Config): LocalDateTime? {
-    val count = alertsPerWindow(c)
-    for (d in -1L..8L) {
-        val day = after.toLocalDate().plusDays(d)
-        if (c.days and (1 shl (day.dayOfWeek.value - 1)) == 0) continue
-        val start = day.atStartOfDay().plusMinutes(c.startMin.toLong())
-        val k = if (after < start) 0L
-        else Duration.between(start, after).toMinutes() / c.interval + 1
-        if (k < count) return start.plusMinutes(k * c.interval)
-    }
-    return null
+fun encodeSleeps(l: List<Sleep>) = l.joinToString(";") { "${it.start},${it.end}" }
+
+fun decodeSleeps(s: String): List<Sleep> = s.split(";").mapNotNull { part ->
+    val n = part.split(",").mapNotNull { it.toIntOrNull() }
+    if (n.size == 2 && n.all { it in 0..1439 }) Sleep(n[0], n[1]) else null
 }
+
+fun encodeCustom(m: Map<Int, Rule>) = m.entries.joinToString(";") { (d, r) ->
+    "$d,${if (r.allDay) 1 else 0},${r.startMin},${r.endMin},${r.interval}"
+}
+
+fun decodeCustom(s: String?): Map<Int, Rule> = s.orEmpty().split(";").mapNotNull { part ->
+    val n = part.split(",").mapNotNull { it.toIntOrNull() }
+    if (n.size == 5 && n[0] in 0..6 && n[2] in 0..1439 && n[3] in 0..1439)
+        n[0] to Rule(n[1] == 1, n[2], n[3], n[4].coerceIn(MIN_INTERVAL, MAX_INTERVAL))
+    else null
+}.toMap()
 
 /** Proximo aviso em milissegundos, respeitando liga/desliga e a funcao sono. */
 fun nextMillis(now: Long, zone: ZoneId, c: Config): Long? {

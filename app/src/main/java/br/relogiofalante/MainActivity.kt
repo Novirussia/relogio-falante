@@ -47,6 +47,10 @@ fun longDuration(m: Int): String = when {
     else -> duration(m)
 }
 
+private enum class Page { HOME, SOUND, DAYS, DAY }
+
+private val DAY_NAMES = listOf("Segunda", "Terça", "Quarta", "Quinta", "Sexta", "Sábado", "Domingo")
+
 /** Tela principal enxuta: relogio, liga/desliga, linha do tempo e quatro linhas de ajuste. */
 @SuppressLint("SetTextI18n", "UseSwitchCompatOrMaterialCode")
 class MainActivity : Activity() {
@@ -63,7 +67,8 @@ class MainActivity : Activity() {
     private var clockView: TextView? = null
     private var statusView: TextView? = null
     private var wasPaused = false
-    private var options = false
+    private var page = Page.HOME
+    private var day = 0
 
     private val tick = object : Runnable {
         override fun run() {
@@ -97,11 +102,15 @@ class MainActivity : Activity() {
 
     @Deprecated("Suficiente para uma tela so")
     override fun onBackPressed() {
-        if (options) showOptions(false) else finish()
+        when (page) {
+            Page.HOME -> finish()
+            Page.DAY -> go(Page.DAYS)
+            else -> go(Page.HOME)
+        }
     }
 
-    private fun showOptions(on: Boolean) {
-        options = on
+    private fun go(to: Page) {
+        page = to
         render()
         scroll.scrollTo(0, 0)
     }
@@ -117,7 +126,12 @@ class MainActivity : Activity() {
         clockView = null
         statusView = null
         wasPaused = cfg.paused(System.currentTimeMillis())
-        if (options) renderOptions() else renderHome()
+        when (page) {
+            Page.HOME -> renderHome()
+            Page.SOUND -> renderSound()
+            Page.DAYS -> renderDays()
+            Page.DAY -> renderDay()
+        }
     }
 
     // --- tela principal ---
@@ -139,27 +153,13 @@ class MainActivity : Activity() {
         }
 
         card(12) { box ->
-            box.addView(row("Começa", clockMin(cfg.startMin)) {
-                pickTime("Começar a avisar às", cfg.startMin) { change(cfg.copy(startMin = it)) }
-            })
+            ruleRows(box, cfg.base) { change(cfg.copy(base = it)) }
             divider(box)
-            box.addView(row("Termina", clockMin(cfg.endMin)) {
-                pickTime("Parar de avisar às", cfg.endMin) { change(cfg.copy(endMin = it)) }
-            })
-            divider(box)
-            box.addView(row("Repete a cada", longDuration(cfg.interval)) { pickInterval() })
-            divider(box)
-            val sleep = if (cfg.sleepOn) "${clockMin(cfg.sleepStart)} às ${clockMin(cfg.sleepEnd)}" else "Desligado"
-            box.addView(row("Sono", sleep, cfg.sleepOn) { editSleep() })
-
-            box.addView(TimelineView(this, cfg), LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, dp(64)
-            ).apply { topMargin = dp(8) })
-            box.addView(text(summary(), 14f, soft).apply {
-                gravity = Gravity.CENTER
-                setPadding(0, dp(2), 0, dp(14))
-            })
+            sleepRows(box)
+            timeline(box, cfg.base)
         }
+
+        card(12) { box -> box.addView(row("Dias da semana", daysLabel(), cfg.custom.isNotEmpty() || cfg.days != 0b1111111) { go(Page.DAYS) }) }
 
         if (cfg.enabled && !batteryFree()) {
             root.addView(text("A economia de bateria pode bloquear os avisos. Toque para liberar.", 15f, amber).apply {
@@ -181,20 +181,60 @@ class MainActivity : Activity() {
             }
         }, spaced(12))
 
-        root.addView(text("Som, dias e bateria", 16f, ink).apply {
+        root.addView(text("Som e bateria", 16f, ink).apply {
             gravity = Gravity.CENTER
             minHeight = dp(52)
-            setOnClickListener { showOptions(true) }
+            setOnClickListener { go(Page.SOUND) }
         }, spaced(6))
     }
 
-    private fun summary(): String {
-        val n = alertsAwake(cfg)
-        return when {
-            n == 0 -> "O sono cobre todos os avisos"
-            n == 1 -> "Fala a hora 1 vez por período"
-            else -> "Fala a hora $n vezes por período"
+    /** 24 horas, comeca, termina e intervalo: iguais no padrao e em cada dia. */
+    private fun ruleRows(box: LinearLayout, r: Rule, ok: (Rule) -> Unit) {
+        box.addView(switchRow("24 horas", r.allDay, 17f) { ok(r.copy(allDay = it)) })
+        divider(box)
+        if (!r.allDay) {
+            box.addView(row("Primeiro aviso", clockMin(r.startMin)) {
+                pickTime("Primeiro aviso às", r.startMin) { ok(r.copy(startMin = it)) }
+            })
+            divider(box)
+            box.addView(row("Último aviso", clockMin(r.endMin)) {
+                pickTime("Último aviso às", r.endMin) { ok(r.copy(endMin = it)) }
+            })
+            divider(box)
         }
+        box.addView(row("Repete a cada", longDuration(r.interval)) { pickInterval(r.interval) { ok(r.copy(interval = it)) } })
+    }
+
+    private fun sleepRows(box: LinearLayout) {
+        if (cfg.sleeps.isEmpty()) {
+            box.addView(row("Sono", "Desligado", false) { pickSleep(null) })
+            return
+        }
+        cfg.sleeps.forEachIndexed { i, s ->
+            val label = if (cfg.sleeps.size == 1) "Sono" else "Sono ${i + 1}"
+            box.addView(row(label, "${clockMin(s.start)} às ${clockMin(s.end)}") { editSleep(i) })
+        }
+        if (cfg.sleeps.size < 5) box.addView(text("+  Adicionar outro sono", 16f, amber).apply {
+            gravity = Gravity.CENTER_VERTICAL
+            minHeight = dp(48)
+            setOnClickListener { pickSleep(null) }
+        })
+    }
+
+    private fun timeline(box: LinearLayout, r: Rule) {
+        box.addView(TimelineView(this, cfg, r), LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT, dp(64)
+        ).apply { topMargin = dp(8) })
+        val n = alertsAwake(cfg, r)
+        val label = when (n) {
+            0 -> "O sono cobre todos os avisos"
+            1 -> "Fala a hora 1 vez por dia"
+            else -> "Fala a hora $n vezes por dia"
+        }
+        box.addView(text(label, 14f, soft).apply {
+            gravity = Gravity.CENTER
+            setPadding(0, dp(2), 0, dp(14))
+        })
     }
 
     private fun updateStatus() {
@@ -206,7 +246,7 @@ class MainActivity : Activity() {
         clock.text = time.format(HHMM)
         status.text = when {
             !cfg.enabled -> "Desligado"
-            next == null -> if (cfg.days == 0) "Escolha pelo menos um dia" else "O sono cobre todos os avisos"
+            next == null -> if (cfg.days == 0) "Todos os dias estão desligados" else "O sono cobre todos os avisos"
             cfg.paused(now) -> "Pausado até ${clock(cfg.pauseUntil)}. Próximo aviso: ${describe(next)}"
             asleep(cfg, time.hour * 60 + time.minute) -> "Em sono. Próximo aviso: ${describe(next)}"
             else -> "Próximo aviso: ${describe(next)}"
@@ -223,15 +263,74 @@ class MainActivity : Activity() {
         }
     }
 
-    // --- som, dias e bateria ---
-
-    private fun renderOptions() {
+    private fun title(name: String, back: Page) {
         root.addView(text("‹  Voltar", 17f, amber).apply {
             minHeight = dp(48)
             gravity = Gravity.CENTER_VERTICAL
-            setOnClickListener { showOptions(false) }
+            setOnClickListener { go(back) }
         })
-        root.addView(text("Som, dias e bateria", 26f, ink), spaced(4))
+        root.addView(text(name, 26f, ink), spaced(4))
+    }
+
+    // --- dias da semana ---
+
+    private fun renderDays() {
+        title("Dias da semana", Page.HOME)
+        root.addView(text("Todos seguem o horário padrão. Toque em um dia para mudar só ele.", 15f, soft), spaced(8))
+        card(16) { box ->
+            DAY_NAMES.forEachIndexed { i, name ->
+                if (i > 0) divider(box)
+                box.addView(row(name, dayValue(i), !cfg.dayOn(i) || i in cfg.custom) {
+                    day = i
+                    go(Page.DAY)
+                })
+            }
+        }
+    }
+
+    private fun dayValue(i: Int): String {
+        val r = cfg.custom[i]
+        return when {
+            !cfg.dayOn(i) -> "Desligado"
+            r == null -> "Padrão"
+            r.allDay -> "24 horas, ${duration(r.interval)}"
+            else -> "${clockMin(r.startMin)} às ${clockMin(r.endMin)}, ${duration(r.interval)}"
+        }
+    }
+
+    private fun renderDay() {
+        title(DAY_NAMES[day], Page.DAYS)
+        val own = cfg.custom[day]
+        val state = if (!cfg.dayOn(day)) 2 else if (own != null) 1 else 0
+        val states = listOf("Igual ao padrão", "Horário próprio", "Desligado")
+        card(16) { box ->
+            box.addView(row("Neste dia", states[state]) {
+                choose(DAY_NAMES[day], states, state) {
+                    val bit = 1 shl day
+                    change(when (it) {
+                        0 -> cfg.copy(days = cfg.days or bit, custom = cfg.custom - day)
+                        1 -> cfg.copy(days = cfg.days or bit, custom = cfg.custom + (day to (own ?: cfg.base)))
+                        else -> cfg.copy(days = cfg.days and bit.inv())
+                    })
+                }
+            })
+        }
+        if (state == 1 && own != null) {
+            card(12) { box ->
+                ruleRows(box, own) { change(cfg.copy(custom = cfg.custom + (day to it))) }
+                timeline(box, own)
+            }
+            val note = if (!own.allDay && own.endMin < own.startMin)
+                "Este horário vira a noite e continua na madrugada do dia seguinte. O sono também vale aqui."
+            else "Neste dia só vale este horário. O sono também vale aqui."
+            root.addView(text(note, 14f, soft), spaced(12))
+        }
+    }
+
+    // --- som e bateria ---
+
+    private fun renderSound() {
+        title("Som e bateria", Page.HOME)
 
         card(16) { box ->
             val modes = listOf("Bipe e voz", "Só bipe", "Só voz")
@@ -257,8 +356,6 @@ class MainActivity : Activity() {
             box.addView(text("Também depende do volume de alarme do celular ou, no fone, do volume de mídia.", 14f, soft)
                 .apply { setPadding(0, dp(8), 0, dp(16)) })
         }
-
-        card(12) { box -> box.addView(row("Dias", daysLabel()) { pickDays() }) }
 
         card(12) { box ->
             val free = batteryFree()
@@ -287,38 +384,43 @@ class MainActivity : Activity() {
         })
     }
 
-    private fun daysLabel(): String = when (cfg.days) {
-        0b1111111 -> "Todos"
-        0b0011111 -> "Seg a sex"
-        0b1100000 -> "Fim de semana"
-        0 -> "Nenhum"
-        else -> listOf("seg", "ter", "qua", "qui", "sex", "sáb", "dom")
-            .filterIndexed { i, _ -> cfg.days and (1 shl i) != 0 }.joinToString(", ")
+    private fun daysLabel(): String {
+        val changed = DAY_NAMES.indices.filter { !cfg.dayOn(it) || it in cfg.custom }
+        return when (changed.size) {
+            0 -> "Todos iguais"
+            1 -> "${DAY_NAMES[changed[0]]} diferente"
+            else -> "${changed.size} diferentes"
+        }
     }
 
     // --- escolhas ---
 
-    private fun pickInterval() {
+    private fun pickInterval(current: Int, ok: (Int) -> Unit) {
         val fixed = listOf(15, 30, 60, 120)
-        choose("Repetir a cada", fixed.map { longDuration(it) } + "Outro", fixed.indexOf(cfg.interval).let { if (it < 0) 4 else it }) {
-            if (it < 4) change(cfg.copy(interval = fixed[it]))
-            else askMinutes("Intervalo em minutos", MIN_INTERVAL, MAX_INTERVAL) { m -> change(cfg.copy(interval = m)) }
+        choose("Repetir a cada", fixed.map { longDuration(it) } + "Outro", fixed.indexOf(current).let { if (it < 0) 4 else it }) {
+            if (it < 4) ok(fixed[it]) else askMinutes("Intervalo em minutos", MIN_INTERVAL, MAX_INTERVAL, ok)
         }
     }
 
-    private fun editSleep() {
-        if (!cfg.sleepOn) return pickSleep()
-        AlertDialog.Builder(this).setTitle("Sono")
-            .setItems(arrayOf("Mudar horário", "Desligar o sono")) { _, i ->
-                if (i == 0) pickSleep() else change(cfg.copy(sleepOn = false))
+    private fun editSleep(i: Int) {
+        val s = cfg.sleeps[i]
+        AlertDialog.Builder(this).setTitle("Sono das ${clockMin(s.start)} às ${clockMin(s.end)}")
+            .setItems(arrayOf("Mudar horário", "Remover")) { _, item ->
+                if (item == 0) pickSleep(i) else change(cfg.copy(sleeps = cfg.sleeps - s))
             }.show()
     }
 
-    /** Pergunta a hora de parar e, em seguida, a de voltar. */
-    private fun pickSleep() = pickTime("Dormir às", cfg.sleepStart) { from ->
-        pickTime("Voltar a avisar às", cfg.sleepEnd) { to ->
-            if (from == to) toast("Escolha dois horários diferentes")
-            else change(cfg.copy(sleepOn = true, sleepStart = from, sleepEnd = to))
+    /** Pergunta a hora de parar e, em seguida, a de voltar. [index] nulo adiciona um novo. */
+    private fun pickSleep(index: Int?) {
+        val cur = index?.let { cfg.sleeps[it] } ?: if (cfg.sleeps.isEmpty()) Sleep(120, 360) else Sleep(780, 840)
+        pickTime("Dormir às", cur.start) { from ->
+            pickTime("Voltar a avisar às", cur.end) { to ->
+                if (from == to) toast("Escolha dois horários diferentes")
+                else {
+                    val kept = cfg.sleeps.filterIndexed { i, _ -> i != index }
+                    change(cfg.copy(sleeps = (kept + Sleep(from, to)).distinct()))
+                }
+            }
         }
     }
 
@@ -332,18 +434,6 @@ class MainActivity : Activity() {
 
     private fun pauseFor(minutes: Int) =
         change(cfg.copy(pauseUntil = System.currentTimeMillis() + minutes * 60_000L, lastPause = minutes))
-
-    private fun pickDays() {
-        val names = arrayOf("Segunda", "Terça", "Quarta", "Quinta", "Sexta", "Sábado", "Domingo")
-        var days = cfg.days
-        AlertDialog.Builder(this).setTitle("Dias em que começa")
-            .setMultiChoiceItems(names, BooleanArray(7) { days and (1 shl it) != 0 }) { _, i, on ->
-                days = if (on) days or (1 shl i) else days and (1 shl i).inv()
-            }
-            .setPositiveButton("OK") { _, _ -> change(cfg.copy(days = days)) }
-            .setNegativeButton("Cancelar", null)
-            .show()
-    }
 
     private fun choose(title: String, items: List<String>, current: Int, ok: (Int) -> Unit) {
         AlertDialog.Builder(this).setTitle(title)

@@ -1,6 +1,7 @@
 package br.relogiofalante
 
 import android.content.Context
+import android.content.SharedPreferences
 
 /** O que tocar em cada aviso. */
 enum class Mode { BOTH, BEEP, VOICE }
@@ -8,13 +9,25 @@ enum class Mode { BOTH, BEEP, VOICE }
 /** O que fazer quando ja existe musica, video ou jogo com som. */
 enum class WhenPlaying { LOW, BEEP, MUTE }
 
-data class Config(
-    val enabled: Boolean = false,
+/** Horario de avisos: usado no padrao e nos dias personalizados. */
+data class Rule(
+    val allDay: Boolean = false,
     val startMin: Int = 22 * 60,
     val endMin: Int = 9 * 60,
     val interval: Int = 60,
-    /** Bit 0 = segunda ... bit 6 = domingo. Vale o dia em que o periodo COMECA. */
+)
+
+/** Silencio de [start] ate antes de [end], em minutos do dia. */
+data class Sleep(val start: Int, val end: Int)
+
+data class Config(
+    val enabled: Boolean = false,
+    val base: Rule = Rule(),
+    /** Bit 0 = segunda ... bit 6 = domingo. Desligado = dia inteiro em silencio. */
     val days: Int = 0b1111111,
+    /** Dias com horario proprio (0 = segunda). Os outros seguem [base]. */
+    val custom: Map<Int, Rule> = emptyMap(),
+    val sleeps: List<Sleep> = emptyList(),
     val beep: Int = 0,
     val beepVolume: Int = 100,
     val voiceVolume: Int = 65,
@@ -23,12 +36,9 @@ data class Config(
     val whenPlaying: WhenPlaying = WhenPlaying.LOW,
     val pauseUntil: Long = 0L,
     val lastPause: Int = 60,
-    /** Sono diario: nenhum aviso de [sleepStart] ate antes de [sleepEnd]. */
-    val sleepOn: Boolean = false,
-    val sleepStart: Int = 2 * 60,
-    val sleepEnd: Int = 6 * 60,
 ) {
     fun paused(now: Long) = pauseUntil > now
+    fun dayOn(day: Int) = days and (1 shl day) != 0
 }
 
 object Store {
@@ -39,9 +49,12 @@ object Store {
         val d = Config()
         return Config(
             enabled = p.getBoolean("enabled", d.enabled),
-            startMin = p.getInt("start", d.startMin),
-            endMin = p.getInt("end", d.endMin),
-            interval = p.getInt("interval", d.interval).coerceIn(MIN_INTERVAL, MAX_INTERVAL),
+            base = Rule(
+                allDay = p.getBoolean("allDay", d.base.allDay),
+                startMin = p.getInt("start", d.base.startMin),
+                endMin = p.getInt("end", d.base.endMin),
+                interval = p.getInt("interval", d.base.interval).coerceIn(MIN_INTERVAL, MAX_INTERVAL),
+            ),
             days = p.getInt("days", d.days),
             beep = p.getInt("beepType", d.beep),
             beepVolume = p.getInt("beepVolume", d.beepVolume),
@@ -51,19 +64,24 @@ object Store {
             whenPlaying = WhenPlaying.entries.getOrElse(p.getInt("playing", 0)) { d.whenPlaying },
             pauseUntil = p.getLong("pause", 0L),
             lastPause = p.getInt("lastPause", d.lastPause),
-            sleepOn = p.getBoolean("sleepOn", d.sleepOn),
-            sleepStart = p.getInt("sleepStart", d.sleepStart),
-            sleepEnd = p.getInt("sleepEnd", d.sleepEnd),
+            custom = decodeCustom(p.getString("custom", null)),
+            sleeps = p.getString("sleeps", null)?.let { decodeSleeps(it) } ?: oldSleep(p),
         )
     }
+
+    /** Ate a versao 1.2 existia um unico sono. */
+    private fun oldSleep(p: SharedPreferences): List<Sleep> =
+        if (p.getBoolean("sleepOn", false)) listOf(Sleep(p.getInt("sleepStart", 120), p.getInt("sleepEnd", 360)))
+        else emptyList()
 
     /** Salva e ja reagenda o proximo aviso. */
     fun save(c: Context, v: Config) {
         prefs(c).edit()
             .putBoolean("enabled", v.enabled)
-            .putInt("start", v.startMin)
-            .putInt("end", v.endMin)
-            .putInt("interval", v.interval)
+            .putBoolean("allDay", v.base.allDay)
+            .putInt("start", v.base.startMin)
+            .putInt("end", v.base.endMin)
+            .putInt("interval", v.base.interval)
             .putInt("days", v.days)
             .putInt("beepType", v.beep)
             .putInt("beepVolume", v.beepVolume)
@@ -73,9 +91,8 @@ object Store {
             .putInt("playing", v.whenPlaying.ordinal)
             .putLong("pause", v.pauseUntil)
             .putInt("lastPause", v.lastPause)
-            .putBoolean("sleepOn", v.sleepOn)
-            .putInt("sleepStart", v.sleepStart)
-            .putInt("sleepEnd", v.sleepEnd)
+            .putString("custom", encodeCustom(v.custom))
+            .putString("sleeps", encodeSleeps(v.sleeps))
             .apply()
         Scheduler.reschedule(c)
     }

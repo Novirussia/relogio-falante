@@ -15,7 +15,7 @@ class RulesTest {
     private fun ms(s: String) = t(s).atZone(z).toInstant().toEpochMilli()
 
     @Test fun noiteDas22As9TemDozeAvisos() {
-        assertEquals(12, alertsPerWindow(c))
+        assertEquals(12, alertMinutes(c.base).size)
         val hours = mutableListOf<Int>()
         var x = t("2026-12-29T21:33:00")
         repeat(13) { x = nextLocal(x, c)!!; hours += x.hour }
@@ -28,21 +28,54 @@ class RulesTest {
         assertEquals(t("2026-12-30T22:00:00"), nextLocal(t("2026-12-30T09:00:00"), c))
     }
 
-    @Test fun diaValePeloInicioDoPeriodo() {
-        val friday = c.copy(days = 1 shl 4)
-        // 2027-01-01 e sexta: continua na madrugada de sabado e so volta na outra sexta.
-        assertEquals(t("2027-01-02T03:00:00"), nextLocal(t("2027-01-02T02:10:00"), friday))
-        assertEquals(t("2027-01-08T22:00:00"), nextLocal(t("2027-01-02T09:00:00"), friday))
+
+    @Test fun diaInteiroEIntervaloQuebrado() {
+        val all = c.copy(base = Rule(allDay = true))
+        assertEquals((0..23).map { it * 60 }, alertMinutes(all.base))
+        assertEquals(t("2026-12-30T00:00:00"), nextLocal(t("2026-12-29T23:00:00"), all))
+        // Mesma hora no inicio e no fim continua valendo como o dia inteiro.
+        assertEquals(24, alertMinutes(Rule(startMin = 1080, endMin = 1080)).size)
+        val odd = c.copy(base = Rule(startMin = 480, endMin = 600, interval = 50))
+        assertEquals(t("2026-12-29T09:40:00"), nextLocal(t("2026-12-29T08:50:00"), odd))
+        assertEquals(t("2026-12-30T08:00:00"), nextLocal(t("2026-12-29T09:40:00"), odd))
+    }
+
+    private fun alertsOn(date: String, cfg: Config): List<String> {
+        val out = mutableListOf<String>()
+        var x = nextLocal(t("${date}T00:00:00").minusNanos(1), cfg)
+        while (x != null && x.toLocalDate().toString() == date) { out += x.toLocalTime().toString(); x = nextLocal(x, cfg) }
+        return out
+    }
+
+    @Test fun sextaDeMeiaEmMeiaHoraDas22As23() {
+        // 2027-01-01 e sexta-feira. Padrao do usuario: 18:00 as 14:00 com sono das 2 as 6.
+        val usual = c.copy(base = Rule(startMin = 1080, endMin = 840), sleeps = listOf(Sleep(120, 360)))
+        val f = usual.copy(custom = mapOf(4 to Rule(startMin = 1320, endMin = 1380, interval = 30)))
+        assertEquals(17, alertsOn("2026-12-31", f).size)
+        assertEquals(listOf("22:00", "22:30", "23:00"), alertsOn("2027-01-01", f))
+        assertEquals(alertsOn("2027-01-02", usual), alertsOn("2027-01-02", f))
+        assertEquals(17, alertsOn("2027-01-02", f).size)
+    }
+
+    @Test fun diaProprioQueViraANoiteEDiaDesligado() {
+        val f = c.copy(custom = mapOf(4 to Rule(startMin = 1380, endMin = 60, interval = 30)), days = 0b0011111)
+        assertEquals(listOf("23:00", "23:30"), alertsOn("2027-01-01", f))
+        assertEquals(listOf("00:00", "00:30", "01:00"), alertsOn("2027-01-02", f))
+        assertEquals(emptyList<String>(), alertsOn("2027-01-03", f))
         assertNull(nextLocal(t("2027-01-02T09:00:00"), c.copy(days = 0)))
     }
 
-    @Test fun diaInteiroEIntervaloQuebrado() {
-        val all = c.copy(startMin = 0, endMin = 0)
-        assertEquals(24, alertsPerWindow(all))
-        assertEquals(t("2026-12-30T00:00:00"), nextLocal(t("2026-12-29T23:00:00"), all))
-        val odd = c.copy(startMin = 480, endMin = 600, interval = 50)
-        assertEquals(t("2026-12-29T09:40:00"), nextLocal(t("2026-12-29T08:50:00"), odd))
-        assertEquals(t("2026-12-30T08:00:00"), nextLocal(t("2026-12-29T09:40:00"), odd))
+    @Test fun doisSonosEGravacao() {
+        val two = c.copy(base = Rule(allDay = true), sleeps = listOf(Sleep(120, 360), Sleep(780, 900)))
+        assertEquals(18, alertsAwake(two, two.base))
+        val on = alertsOn("2026-12-30", two)
+        assertFalse("13:00" in on || "14:00" in on || "03:00" in on)
+        assertTrue("15:00" in on && "06:00" in on)
+        assertEquals(two.sleeps, decodeSleeps(encodeSleeps(two.sleeps)))
+        assertEquals(emptyList<Sleep>(), decodeSleeps(""))
+        val m = mapOf(4 to Rule(false, 1320, 1380, 30), 6 to Rule(true, 0, 0, 60))
+        assertEquals(m, decodeCustom(encodeCustom(m)))
+        assertEquals(emptyMap<Int, Rule>(), decodeCustom(null))
     }
 
     @Test fun sonoPulaEVoltaSozinho() {
@@ -85,28 +118,28 @@ class RulesTest {
     }
 
     @Test fun sonoDiarioDas2As6() {
-        val s = c.copy(sleepOn = true)
-        assertEquals(8, alertsAwake(s))
+        val s = c.copy(sleeps = listOf(Sleep(120, 360)))
+        assertEquals(8, alertsAwake(s, s.base))
         val hours = mutableListOf<Int>()
         var x = t("2026-12-29T21:33:00")
         repeat(9) { x = nextLocal(x, s)!!; hours += x.hour }
         assertEquals(listOf(22, 23, 0, 1, 6, 7, 8, 9, 22), hours)
-        assertEquals(12, alertsAwake(s.copy(sleepOn = false)))
+        assertEquals(12, alertsAwake(c, c.base))
     }
 
     @Test fun sonoViraANoiteOuCobreTudo() {
-        val s = c.copy(sleepOn = true, sleepStart = 23 * 60, sleepEnd = 5 * 60 + 30)
+        val s = c.copy(sleeps = listOf(Sleep(1380, 330)))
         assertEquals(t("2026-12-30T06:00:00"), nextLocal(t("2026-12-29T22:00:00"), s))
-        assertNull(nextLocal(t("2026-12-29T12:00:00"), s.copy(sleepStart = 21 * 60, sleepEnd = 10 * 60)))
-        assertEquals(12, alertsAwake(s.copy(sleepStart = 120, sleepEnd = 120)))
-        assertEquals(ms("2026-12-30T06:00:00"), nextMillis(ms("2026-12-29T22:30:00"), z, c.copy(sleepOn = true, pauseUntil = ms("2026-12-30T03:00:00"))))
+        assertNull(nextLocal(t("2026-12-29T12:00:00"), s.copy(sleeps = listOf(Sleep(1260, 600)))))
+        assertEquals(12, alertsAwake(s.copy(sleeps = listOf(Sleep(120, 120))), s.base))
+        assertEquals(ms("2026-12-30T06:00:00"), nextMillis(ms("2026-12-29T22:30:00"), z, c.copy(sleeps = listOf(Sleep(120, 360)), pauseUntil = ms("2026-12-30T03:00:00"))))
     }
 
     @Test fun faixaDoSonoNaLinhaDoTempo() {
-        assertEquals(listOf(240..479), sleepRuns(c.copy(sleepOn = true)))
-        assertEquals(emptyList<IntRange>(), sleepRuns(c))
-        val split = c.copy(startMin = 0, endMin = 0, sleepOn = true, sleepStart = 23 * 60, sleepEnd = 60)
-        assertEquals(listOf(0..59, 1380..1439), sleepRuns(split))
+        assertEquals(listOf(240..479), sleepRuns(c.copy(sleeps = listOf(Sleep(120, 360))), c.base))
+        assertEquals(emptyList<IntRange>(), sleepRuns(c, c.base))
+        val split = c.copy(base = Rule(allDay = true), sleeps = listOf(Sleep(1380, 60)))
+        assertEquals(listOf(0..59, 1380..1439), sleepRuns(split, split.base))
     }
 
     @Test fun bipeForteVozMediaEFoneProtegido() {
