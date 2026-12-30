@@ -15,6 +15,8 @@ data class Rule(
     val startMin: Int = 22 * 60,
     val endMin: Int = 9 * 60,
     val interval: Int = 60,
+    /** So nos dias: fora deste horario o dia continua seguindo o padrao. */
+    val add: Boolean = false,
 )
 
 /** Silencio de [start] ate antes de [end], em minutos do dia. */

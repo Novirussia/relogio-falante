@@ -151,4 +151,30 @@ class RulesTest {
         fun rms(i: Int) = Beep.samples(i).let { s -> Math.sqrt(s.sumOf { it.toDouble() * it } / s.size) }
         assertTrue(rms(0) > rms(1) * 1.3)
     }
+
+    @Test fun quintaNormalMaisPersonalizado() {
+        // 2026-12-31 e quinta-feira.
+        val rule = Rule(startMin = 1290, endMin = 1380, interval = 30, add = true)
+        val f = c.copy(base = Rule(startMin = 1080, endMin = 840), sleeps = listOf(Sleep(120, 360)), custom = mapOf(3 to rule))
+        val thu = alertsOn("2026-12-31", f)
+        assertEquals(listOf("18:00", "19:00", "20:00", "21:00", "21:30", "22:00", "22:30", "23:00"), thu.takeLast(8))
+        assertEquals(listOf("00:00", "01:00", "06:00"), thu.take(3))
+        assertEquals(19, thu.size)
+        assertEquals(19, dayAlerts(f, 3).size)
+        assertEquals(17, alertsOn("2027-01-01", f).size)
+        // 24 horas + personalizado: dentro do trecho so vale o ritmo dele.
+        val all = f.copy(base = Rule(allDay = true), sleeps = emptyList(), custom = mapOf(3 to rule.copy(startMin = 1275)))
+        assertEquals(listOf("20:00", "21:00", "21:15", "21:45", "22:15", "22:45"), alertsOn("2026-12-31", all).takeLast(6))
+    }
+
+    @Test fun personalizadoSomadoViraANoiteSemRepetir() {
+        val f = c.copy(custom = mapOf(3 to Rule(startMin = 1380, endMin = 60, interval = 30, add = true)))
+        assertEquals(listOf("00:00", "00:30", "01:00", "02:00"), alertsOn("2027-01-01", f).take(4))
+    }
+
+    @Test fun diaSalvoNa13PassaASomar() {
+        val r = decodeCustom("3,0,1290,1380,30").getValue(3)
+        assertTrue(r.add)
+        assertEquals(mapOf(3 to r.copy(add = false)), decodeCustom(encodeCustom(mapOf(3 to r.copy(add = false)))))
+    }
 }

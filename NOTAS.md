@@ -1,8 +1,7 @@
-Novidades da versão 1.3:
+Novidades da versão 1.4:
 
-- Botão **24 horas**: avisa o dia inteiro, sem escolher início e fim
-- **Vários sonos**: toque em "+ Adicionar outro sono" (até 5)
-- **Dias da semana**: todos seguem o padrão, e cada dia pode ter horário próprio ou ficar desligado
-- "Começa" e "Termina" viraram "Primeiro aviso" e "Último aviso"
+- Dias da semana com **Normal + personalizado**: o dia segue o horário padrão e muda só no trecho escolhido (exemplo: de meia em meia hora das 21:30 às 23:00)
+- **Só personalizado** continua disponível, para o dia que não deve seguir o padrão
+- Dias já personalizados na 1.3 passam para "Normal + personalizado"
 
 Para atualizar, baixe o arquivo `.apk` abaixo e instale por cima. As configurações são mantidas.

@@ -221,11 +221,13 @@ class MainActivity : Activity() {
         })
     }
 
-    private fun timeline(box: LinearLayout, r: Rule) {
-        box.addView(TimelineView(this, cfg, r), LinearLayout.LayoutParams(
+    private fun timeline(
+        box: LinearLayout, r: Rule, alerts: List<Int> = alertMinutes(r), highlight: IntRange? = null
+    ) {
+        box.addView(TimelineView(this, cfg, r, alerts, highlight), LinearLayout.LayoutParams(
             ViewGroup.LayoutParams.MATCH_PARENT, dp(64)
         ).apply { topMargin = dp(8) })
-        val n = alertsAwake(cfg, r)
+        val n = alerts.count { !asleep(cfg, it) }
         val label = when (n) {
             0 -> "O sono cobre todos os avisos"
             1 -> "Fala a hora 1 vez por dia"
@@ -293,6 +295,7 @@ class MainActivity : Activity() {
         return when {
             !cfg.dayOn(i) -> "Desligado"
             r == null -> "Padrão"
+            r.add -> "Normal + ${clockMin(r.startMin)} às ${clockMin(r.endMin)}"
             r.allDay -> "24 horas, ${duration(r.interval)}"
             else -> "${clockMin(r.startMin)} às ${clockMin(r.endMin)}, ${duration(r.interval)}"
         }
@@ -301,27 +304,52 @@ class MainActivity : Activity() {
     private fun renderDay() {
         title(DAY_NAMES[day], Page.DAYS)
         val own = cfg.custom[day]
-        val state = if (!cfg.dayOn(day)) 2 else if (own != null) 1 else 0
-        val states = listOf("Igual ao padrão", "Horário próprio", "Desligado")
+        val state = if (!cfg.dayOn(day)) 3 else if (own == null) 0 else if (own.add) 1 else 2
+        val states = listOf("Igual ao padrão", "Normal + personalizado", "Só personalizado", "Desligado")
         card(16) { box ->
             box.addView(row("Neste dia", states[state]) {
                 choose(DAY_NAMES[day], states, state) {
-                    val bit = 1 shl day
+                    val on = cfg.days or (1 shl day)
+                    val r = own ?: Rule(startMin = 22 * 60, endMin = 23 * 60, interval = 30)
                     change(when (it) {
-                        0 -> cfg.copy(days = cfg.days or bit, custom = cfg.custom - day)
-                        1 -> cfg.copy(days = cfg.days or bit, custom = cfg.custom + (day to (own ?: cfg.base)))
-                        else -> cfg.copy(days = cfg.days and bit.inv())
+                        0 -> cfg.copy(days = on, custom = cfg.custom - day)
+                        1 -> cfg.copy(days = on, custom = cfg.custom + (day to r.copy(allDay = false, add = true)))
+                        2 -> cfg.copy(days = on, custom = cfg.custom + (day to r.copy(add = false)))
+                        else -> cfg.copy(days = cfg.days and (1 shl day).inv())
                     })
                 }
             })
         }
-        if (state == 1 && own != null) {
+        if (own == null || state == 3) return
+        val save = { r: Rule -> change(cfg.copy(custom = cfg.custom + (day to r))) }
+        val night = !own.allDay && own.endMin < own.startMin
+        if (own.add) {
             card(12) { box ->
-                ruleRows(box, own) { change(cfg.copy(custom = cfg.custom + (day to it))) }
+                box.addView(row("Muda às", clockMin(own.startMin)) {
+                    pickTime("Mudar às", own.startMin) { save(own.copy(startMin = it)) }
+                })
+                divider(box)
+                box.addView(row("Até", clockMin(own.endMin)) {
+                    pickTime("Personalizado até", own.endMin) { save(own.copy(endMin = it)) }
+                })
+                divider(box)
+                box.addView(row("Nesse horário, repete a cada", duration(own.interval)) {
+                    pickInterval(own.interval) { save(own.copy(interval = it)) }
+                })
+                val last = if (night || own.startMin == own.endMin) 1439 else own.endMin
+                timeline(box, Rule(allDay = true), dayAlerts(cfg, day), own.startMin..last)
+            }
+            root.addView(text(
+                "Das ${clockMin(own.startMin)} às ${clockMin(own.endMin)}${if (night) " do dia seguinte" else ""}, " +
+                    "fala a cada ${longDuration(own.interval)}. Fora disso, segue o horário padrão. O sono continua valendo.",
+                14f, soft
+            ), spaced(12))
+        } else {
+            card(12) { box ->
+                ruleRows(box, own, save)
                 timeline(box, own)
             }
-            val note = if (!own.allDay && own.endMin < own.startMin)
-                "Este horário vira a noite e continua na madrugada do dia seguinte. O sono também vale aqui."
+            val note = if (night) "Este horário vira a noite e continua na madrugada do dia seguinte. O sono também vale aqui."
             else "Neste dia só vale este horário. O sono também vale aqui."
             root.addView(text(note, 14f, soft), spaced(12))
         }

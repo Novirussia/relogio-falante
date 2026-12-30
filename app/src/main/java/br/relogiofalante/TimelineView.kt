@@ -9,7 +9,14 @@ import android.view.View
 
 /** Desenha o periodo inteiro: um ponto por aviso e a faixa em que ele dorme. */
 @SuppressLint("ViewConstructor")
-class TimelineView(context: Context, private val cfg: Config, private val rule: Rule) : View(context) {
+class TimelineView(
+    context: Context,
+    private val cfg: Config,
+    private val rule: Rule,
+    private val alerts: List<Int> = alertMinutes(rule),
+    /** Trecho personalizado do dia, em minutos, destacado na linha. */
+    private val highlight: IntRange? = null,
+) : View(context) {
     private val d = resources.displayMetrics.density
     private val paint = Paint(Paint.ANTI_ALIAS_FLAG)
     private val on = Color.parseColor(if (cfg.enabled) "#FFB454" else "#AEB8CA")
@@ -39,18 +46,23 @@ class TimelineView(context: Context, private val cfg: Config, private val rule: 
             canvas.drawRoundRect(x(r.first) - 7 * d, y - 11 * d, end, y + 11 * d, 11 * d, 11 * d, paint)
         }
 
-        val alerts = alertMinutes(rule)
+        highlight?.let {
+            paint.color = Color.parseColor("#6B4E22")
+            canvas.drawRoundRect(x(it.first) - 7 * d, y - 11 * d, x(it.last) + 7 * d, y + 11 * d, 11 * d, 11 * d, paint)
+        }
+
         val count = alerts.size
         val wholeHours = alerts.all { it % 60 == 0 }
         val all = wholeHours && count <= 13
         paint.textSize = 12 * d
         paint.textAlign = Paint.Align.CENTER
-        alerts.forEachIndexed { i, min ->
-            val off = i * rule.interval
+        val start = if (rule.allDay) 0 else rule.startMin
+        alerts.forEach { min ->
+            val off = (min - start + 1440) % 1440
             val quiet = asleep(cfg, min)
             if (!quiet) {
                 paint.color = on
-                canvas.drawCircle(x(off), y, (if (count <= 25) 5 else 2) * d, paint)
+                canvas.drawCircle(x(off), y, (if (count <= 17) 5f else if (count <= 40) 3.5f else 2f) * d, paint)
             }
             if (all) {
                 paint.color = if (quiet) dim else label

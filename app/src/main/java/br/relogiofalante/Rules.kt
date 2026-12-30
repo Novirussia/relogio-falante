@@ -21,10 +21,10 @@ fun spanMinutes(r: Rule): Int =
 fun alertMinutes(r: Rule): List<Int> =
     (0..spanMinutes(r) step r.interval).map { (r.start() + it) % 1440 }
 
-private fun hits(r: Rule, minute: Int): Boolean {
-    val off = (minute - r.start() + 1440) % 1440
-    return off <= spanMinutes(r) && off % r.interval == 0
-}
+private fun inWindow(r: Rule, minute: Int) = (minute - r.start() + 1440) % 1440 <= spanMinutes(r)
+
+private fun hits(r: Rule, minute: Int) =
+    inWindow(r, minute) && (minute - r.start() + 1440) % 1440 % r.interval == 0
 
 /** O minuto cai em algum sono? O inicio ja silencia; o fim ja volta a avisar. */
 fun asleep(c: Config, minuteOfDay: Int): Boolean = c.sleeps.any {
@@ -52,17 +52,21 @@ fun sleepRuns(c: Config, r: Rule): List<IntRange> {
 
 /**
  * Avisa neste minuto deste dia (0 = segunda)? Cada dia vale da meia-noite a meia-noite.
- * So um horario proprio que vira a noite continua na madrugada do dia seguinte.
+ * Dentro de um horario personalizado so ele manda, mesmo quando vira a noite; fora dele,
+ * o dia segue o padrao (somar) ou fica quieto (so personalizado).
  */
 fun alertAt(c: Config, day: Int, minute: Int): Boolean {
     if (asleep(c, minute)) return false
+    val own = if (c.dayOn(day)) c.custom[day] else null
+    if (own != null && minute >= own.start() && inWindow(own, minute)) return hits(own, minute)
     val before = (day + 6) % 7
-    val spill = c.custom[before]
-    if (spill != null && c.dayOn(before) && minute < spill.start() && hits(spill, minute)) return true
-    if (!c.dayOn(day)) return false
-    val own = c.custom[day] ?: return hits(c.base, minute)
-    return minute >= own.start() && hits(own, minute)
+    val spill = if (c.dayOn(before)) c.custom[before] else null
+    if (spill != null && minute < spill.start() && inWindow(spill, minute)) return hits(spill, minute)
+    return c.dayOn(day) && (own == null || own.add) && hits(c.base, minute)
 }
+
+/** Todos os avisos de um dia da semana, ja com sono e personalizacao. */
+fun dayAlerts(c: Config, day: Int): List<Int> = (0..1439).filter { alertAt(c, day, it) }
 
 /** Proximo aviso estritamente depois de [after]; null se nunca houver aviso. */
 fun nextLocal(after: LocalDateTime, c: Config): LocalDateTime? {
@@ -84,13 +88,14 @@ fun decodeSleeps(s: String): List<Sleep> = s.split(";").mapNotNull { part ->
 }
 
 fun encodeCustom(m: Map<Int, Rule>) = m.entries.joinToString(";") { (d, r) ->
-    "$d,${if (r.allDay) 1 else 0},${r.startMin},${r.endMin},${r.interval}"
+    "$d,${if (r.allDay) 1 else 0},${r.startMin},${r.endMin},${r.interval},${if (r.add) 1 else 0}"
 }
 
 fun decodeCustom(s: String?): Map<Int, Rule> = s.orEmpty().split(";").mapNotNull { part ->
     val n = part.split(",").mapNotNull { it.toIntOrNull() }
-    if (n.size == 5 && n[0] in 0..6 && n[2] in 0..1439 && n[3] in 0..1439)
-        n[0] to Rule(n[1] == 1, n[2], n[3], n[4].coerceIn(MIN_INTERVAL, MAX_INTERVAL))
+    // Na 1.3 eram 5 campos e nao dava para somar ao padrao; agora somar e o normal.
+    if (n.size in 5..6 && n[0] in 0..6 && n[2] in 0..1439 && n[3] in 0..1439)
+        n[0] to Rule(n[1] == 1, n[2], n[3], n[4].coerceIn(MIN_INTERVAL, MAX_INTERVAL), n.getOrElse(5) { 1 } == 1)
     else null
 }.toMap()
 
