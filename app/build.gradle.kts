@@ -10,8 +10,8 @@ android {
         applicationId = "br.relogiofalante"
         minSdk = 26
         targetSdk = 34
-        versionCode = 7
-        versionName = "1.4"
+        versionCode = 8
+        versionName = "1.5"
     }
     signingConfigs {
         // Chave fixa de teste: permite instalar uma versao nova por cima da antiga.
@@ -29,4 +29,7 @@ android {
     kotlinOptions { jvmTarget = "17" }
 }
 
-dependencies { testImplementation("junit:junit:4.13.2") }
+dependencies {
+    implementation("com.google.android.gms:play-services-location:21.3.0")
+    testImplementation("junit:junit:4.13.2")
+}

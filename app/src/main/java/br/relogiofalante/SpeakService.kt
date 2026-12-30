@@ -23,6 +23,7 @@ import android.speech.tts.TextToSpeech
 import android.speech.tts.UtteranceProgressListener
 import android.widget.Toast
 import java.io.File
+import java.time.LocalDate
 import java.time.LocalTime
 import java.util.Locale
 
@@ -185,8 +186,14 @@ class SpeakService : Service() {
             }
         })
         val now = LocalTime.now()
-        val r = t.synthesizeToFile(spokenTime(now.hour, now.minute), Bundle(), voiceFile, "hora")
+        val r = t.synthesizeToFile(spokenTime(now.hour, now.minute) + spokenSteps(), Bundle(), voiceFile, "hora")
         if (r != TextToSpeech.SUCCESS) voiceFail()
+    }
+
+    private fun spokenSteps(): String {
+        val s = StepStore(this)
+        val n = s.day(LocalDate.now()).steps.toInt()
+        return if (s.enabled && s.speak && n > 1) ". Você deu $n passos hoje" else ""
     }
 
     private fun voiceFail() {

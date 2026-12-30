@@ -37,6 +37,7 @@ object Scheduler {
 class AlarmReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
         val at = intent.getLongExtra(Scheduler.EXTRA_AT, 0L)
+        StepService.ensure(context)
         val now = System.currentTimeMillis()
         val cfg = Store.load(context)
         Scheduler.reschedule(context)
@@ -54,5 +55,8 @@ class AlarmReceiver : BroadcastReceiver() {
 
 /** Celular reiniciou, app atualizou ou o relogio/fuso mudou: agenda de novo. */
 class SystemReceiver : BroadcastReceiver() {
-    override fun onReceive(context: Context, intent: Intent) = Scheduler.reschedule(context)
+    override fun onReceive(context: Context, intent: Intent) {
+        Scheduler.reschedule(context)
+        StepService.ensure(context)
+    }
 }

@@ -1,10 +1,12 @@
 package br.relogiofalante
 
+import android.Manifest
 import android.annotation.SuppressLint
 import android.app.Activity
 import android.app.AlertDialog
 import android.app.TimePickerDialog
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.graphics.Color
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
@@ -19,6 +21,8 @@ import android.view.Gravity
 import android.view.View
 import android.view.ViewGroup
 import android.widget.EditText
+import android.widget.FrameLayout
+import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.SeekBar
@@ -47,7 +51,7 @@ fun longDuration(m: Int): String = when {
     else -> duration(m)
 }
 
-private enum class Page { HOME, SOUND, DAYS, DAY }
+private enum class Page { HOME, SOUND, DAYS, DAY, STEPS }
 
 private val DAY_NAMES = listOf("Segunda", "Terça", "Quarta", "Quinta", "Sexta", "Sábado", "Domingo")
 
@@ -58,12 +62,17 @@ class MainActivity : Activity() {
     private val soft = Color.parseColor("#AEB8CA")
     private val card = Color.parseColor("#1A2333")
     private val line = Color.parseColor("#2C384E")
+    private val dark = Color.parseColor("#0E1420")
     private val amber = Color.parseColor("#FFB454")
 
     private val main = Handler(Looper.getMainLooper())
     private lateinit var cfg: Config
     private lateinit var scroll: ScrollView
     private lateinit var root: LinearLayout
+    private lateinit var feet: ImageView
+    private lateinit var steps: StepStore
+    private var ring: RingView? = null
+    private var walkText: TextView? = null
     private var clockView: TextView? = null
     private var statusView: TextView? = null
     private var wasPaused = false
@@ -73,6 +82,7 @@ class MainActivity : Activity() {
     private val tick = object : Runnable {
         override fun run() {
             if (cfg.paused(System.currentTimeMillis()) != wasPaused) render() else updateStatus()
+            updateSteps()
             main.postDelayed(this, 1000L)
         }
     }
@@ -81,22 +91,40 @@ class MainActivity : Activity() {
         super.onCreate(savedInstanceState)
         root = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(dp(20), dp(24), dp(20), dp(32))
+            setPadding(dp(20), dp(24), dp(20), dp(104))
         }
         scroll = ScrollView(this).apply { addView(root) }
-        setContentView(scroll)
+        steps = StepStore(this)
+        feet = ImageView(this).apply {
+            setImageResource(R.drawable.ic_feet)
+            setColorFilter(dark)
+            background = shape(amber, 30)
+            elevation = dp(6).toFloat()
+            scaleType = ImageView.ScaleType.CENTER
+            contentDescription = "Contador de passos"
+            setOnClickListener { go(Page.STEPS) }
+        }
+        setContentView(FrameLayout(this).apply {
+            addView(scroll)
+            addView(feet, FrameLayout.LayoutParams(dp(60), dp(60), Gravity.BOTTOM or Gravity.END).apply {
+                rightMargin = dp(20)
+                bottomMargin = dp(20)
+            })
+        })
     }
 
     override fun onResume() {
         super.onResume()
         cfg = Store.load(this)
         Scheduler.reschedule(this)
+        StepService.ensure(this)
         render()
         main.postDelayed(tick, 1000L)
     }
 
     override fun onPause() {
         main.removeCallbacks(tick)
+        StepService.setLive(false)
         super.onPause()
     }
 
@@ -125,12 +153,17 @@ class MainActivity : Activity() {
         root.removeAllViews()
         clockView = null
         statusView = null
+        ring = null
+        walkText = null
+        feet.visibility = if (page == Page.HOME) View.VISIBLE else View.GONE
+        StepService.setLive(page == Page.STEPS)
         wasPaused = cfg.paused(System.currentTimeMillis())
         when (page) {
             Page.HOME -> renderHome()
             Page.SOUND -> renderSound()
             Page.DAYS -> renderDays()
             Page.DAY -> renderDay()
+            Page.STEPS -> renderSteps()
         }
     }
 
@@ -419,6 +452,179 @@ class MainActivity : Activity() {
             1 -> "${DAY_NAMES[changed[0]]} diferente"
             else -> "${changed.size} diferentes"
         }
+    }
+
+    // --- passos ---
+
+    private fun renderSteps() {
+        title("Passos", Page.HOME)
+        if (StepService.sensor(this) == null) {
+            root.addView(text("Este celular não tem o sensor de passos.", 16f, soft), spaced(12))
+            return
+        }
+        val ready = steps.profile != null
+        if (steps.enabled && !steps.allowed()) {
+            root.addView(text("Falta a permissão de Atividade física. Toque para liberar.", 15f, amber).apply {
+                setPadding(0, dp(12), 0, dp(12))
+                setOnClickListener { askSteps() }
+            }, spaced(8))
+        }
+        if (steps.enabled && !batteryFree()) {
+            root.addView(text("A economia de bateria pode parar a contagem em segundo plano. Toque para liberar.", 15f, amber).apply {
+                setPadding(0, dp(12), 0, dp(12))
+                setOnClickListener { freeBattery() }
+            }, spaced(8))
+        }
+        if (steps.enabled && ready) showWalk()
+        else root.addView(text("Informe seus dados para calcular as calorias. Eles ficam só neste celular.", 15f, soft), spaced(8))
+
+        card(16) { box ->
+            box.addView(row("Peso", if (steps.kg > 0) "${number(steps.kg)} kg" else "Informar") {
+                askNumber("Peso em kg", 20.0, 300.0) { steps.kg = it; render() }
+            })
+            divider(box)
+            box.addView(row("Altura", if (steps.cm > 0) "${steps.cm} cm" else "Informar") {
+                askNumber("Altura em centímetros", 100.0, 230.0) { steps.cm = it.toInt(); render() }
+            })
+            divider(box)
+            box.addView(row("Idade", if (steps.age > 0) "${steps.age} anos" else "Informar") {
+                askNumber("Idade", 10.0, 110.0) { steps.age = it.toInt(); render() }
+            })
+        }
+        if (!steps.enabled) {
+            root.addView(button("Começar a contar") {
+                if (ready) askSteps() else toast("Preencha peso, altura e idade")
+            }, spaced(12))
+            return
+        }
+
+        card(12) { box ->
+            box.addView(row("Meta diária", "${thousands(steps.goal)} passos") {
+                askNumber("Passos por dia", 500.0, 50000.0) { steps.goal = it.toInt(); render() }
+            })
+            divider(box)
+            box.addView(switchRow("Falar passos com a hora", steps.speak, 17f) { steps.speak = it })
+            divider(box)
+            box.addView(switchRow("Ignorar em carro e bicicleta", steps.skipVehicle, 17f) {
+                steps.skipVehicle = it
+                if (it) Motion.start(this) else Motion.stop(this)
+            })
+            divider(box)
+            if (steps.calibrationStart >= 0) box.addView(row("Calibrando", "Já dei 100 passos") { endCalibration() })
+            else box.addView(row("Calibrar", if (steps.factor == 1.0) "Fazer" else "Ajuste ${percent(steps.factor)}") { startCalibration() })
+        }
+        root.addView(button("Parar de contar") {
+            steps.enabled = false
+            StepService.stop(this)
+            render()
+        }, spaced(12))
+        root.addView(text(
+            "As calorias são só as gastas andando, sem o gasto do corpo em repouso. Calorias e distância são estimativas. " +
+                "O celular precisa estar com você, de preferência no bolso. A contagem segue com o app fechado; " +
+                "no Xiaomi, deixe o Início automático ligado.", 14f, soft
+        ), spaced(14))
+    }
+
+    private fun showWalk() {
+        val today = LocalDate.now()
+        ring = RingView(this).also {
+            root.addView(it, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(230)).apply { topMargin = dp(12) })
+        }
+        walkText = text("", 16f, ink).apply { gravity = Gravity.CENTER }.also { root.addView(it, spaced(10)) }
+        updateSteps()
+
+        card(16) { box ->
+            box.addView(text("Hoje, por hora", 15f, soft).apply { setPadding(0, dp(14), 0, dp(8)) })
+            chart(box, BarsView(this, steps.day(today).hours, List(24) { if (it % 6 == 0) "$it" else "" }, LocalTime.now().hour))
+        }
+        card(12) { box ->
+            val dates = (13 downTo 0).map { today.minusDays(it.toLong()) }
+            val values = dates.map { steps.day(it).steps }
+            val run = streak(values.reversed(), steps.goal)
+            val label = if (run > 1) "Últimos 14 dias. Meta batida $run dias seguidos" else "Últimos 14 dias"
+            box.addView(text(label, 15f, soft).apply { setPadding(0, dp(14), 0, dp(8)) })
+            chart(box, BarsView(this, values, dates.map { "${it.dayOfMonth}" }, 13))
+        }
+    }
+
+    private fun chart(box: LinearLayout, v: View) = box.addView(
+        v, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(110)).apply { bottomMargin = dp(14) }
+    )
+
+    private fun updateSteps() {
+        val view = ring ?: return
+        val d = steps.day(LocalDate.now())
+        view.show(d.steps.toInt(), steps.goal)
+        val main = "${d.kcal.toInt()} kcal   ·   ${number(d.meters / 1000)} km   ·   ${duration((d.seconds / 60).toInt())}"
+        val riding = if (steps.inVehicle(System.currentTimeMillis())) "\nEm veículo ou bicicleta: passos não contam" else ""
+        val skipped = if (d.ignored > 0) "\n${thousands(d.ignored)} passos falsos ignorados" else ""
+        walkText?.text = main + riding + skipped
+    }
+
+    private fun number(v: Double) = "%.1f".format(java.util.Locale("pt", "BR"), v)
+
+    private fun percent(f: Double) = "%+.0f%%".format((f - 1) * 100)
+
+    /** Pede a permissao (Android 10 ou mais novo) e liga a contagem. */
+    private fun askSteps() {
+        if (steps.allowed()) startSteps()
+        else requestPermissions(arrayOf(Manifest.permission.ACTIVITY_RECOGNITION), 5)
+    }
+
+    private fun startSteps() {
+        steps.enabled = true
+        StepService.ensure(this)
+        render()
+    }
+
+    override fun onRequestPermissionsResult(code: Int, names: Array<String>, results: IntArray) {
+        super.onRequestPermissionsResult(code, names, results)
+        if (code != 5) return
+        if (results.firstOrNull() == PackageManager.PERMISSION_GRANTED) startSteps()
+        else {
+            toast("Em Permissões, libere Atividade física")
+            open(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:$packageName")))
+        }
+    }
+
+    private fun startCalibration() {
+        AlertDialog.Builder(this).setTitle("Calibrar com 100 passos")
+            .setMessage("Fique parado, toque em Começar e coloque o celular onde costuma levar. " +
+                "Ande contando exatamente 100 passos, pare, espere 10 segundos e volte aqui.")
+            .setPositiveButton("Começar") { _, _ ->
+                steps.calibrationStart = steps.rawSum
+                render()
+            }
+            .setNegativeButton("Voltar ao original") { _, _ ->
+                steps.factor = 1.0
+                render()
+            }
+            .show()
+    }
+
+    private fun endCalibration() {
+        val measured = steps.rawSum - steps.calibrationStart
+        val f = calibration(100, measured)
+        steps.calibrationStart = -1
+        if (f != null) {
+            steps.factor = f
+            toast("O sensor contou $measured. Ajuste salvo: ${percent(f)}")
+        } else toast("O sensor contou $measured, muito longe de 100. Tente de novo")
+        render()
+    }
+
+    private fun askNumber(title: String, min: Double, max: Double, ok: (Double) -> Unit) {
+        val input = EditText(this).apply {
+            inputType = InputType.TYPE_CLASS_NUMBER or InputType.TYPE_NUMBER_FLAG_DECIMAL
+            hint = "${min.toInt()} a ${max.toInt()}"
+        }
+        AlertDialog.Builder(this).setTitle(title).setView(input)
+            .setPositiveButton("OK") { _, _ ->
+                val n = input.text.toString().replace(',', '.').toDoubleOrNull()
+                if (n != null && n in min..max) ok(n) else toast("Use um número de ${min.toInt()} a ${max.toInt()}")
+            }
+            .setNegativeButton("Cancelar", null)
+            .show()
     }
 
     // --- escolhas ---

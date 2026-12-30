@@ -1,7 +1,12 @@
-Novidades da versão 1.4:
+Novidades da versão 1.5:
 
-- Dias da semana com **Normal + personalizado**: o dia segue o horário padrão e muda só no trecho escolhido (exemplo: de meia em meia hora das 21:30 às 23:00)
-- **Só personalizado** continua disponível, para o dia que não deve seguir o padrão
-- Dias já personalizados na 1.3 passam para "Normal + personalizado"
+- **Contador de passos**: toque no ícone dos dois pés, no canto inferior direito
+- Passos, calorias, distância e tempo andando, calculados com seu peso, altura e idade
+- Gráfico por hora, últimos 14 dias, meta diária e dias seguidos
+- Ignora passos falsos em carro, ônibus e bicicleta (usa os serviços do Google no próprio celular)
+- Calibração com 100 passos
+- Opção de falar os passos junto com a hora
+
+Calorias e distância são estimativas. Tudo fica só no celular, e o app continua sem acesso à internet.
 
 Para atualizar, baixe o arquivo `.apk` abaixo e instale por cima. As configurações são mantidas.
