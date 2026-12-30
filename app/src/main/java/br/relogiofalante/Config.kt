@@ -16,7 +16,8 @@ data class Config(
     /** Bit 0 = segunda ... bit 6 = domingo. Vale o dia em que o periodo COMECA. */
     val days: Int = 0b1111111,
     val beep: Int = 0,
-    val volume: Int = 80,
+    val beepVolume: Int = 100,
+    val voiceVolume: Int = 65,
     val mode: Mode = Mode.BOTH,
     val whenPlaying: WhenPlaying = WhenPlaying.LOW,
     val pauseUntil: Long = 0L,
@@ -41,8 +42,9 @@ object Store {
             endMin = p.getInt("end", d.endMin),
             interval = p.getInt("interval", d.interval).coerceIn(MIN_INTERVAL, MAX_INTERVAL),
             days = p.getInt("days", d.days),
-            beep = p.getInt("beep", d.beep),
-            volume = p.getInt("volume", d.volume),
+            beep = p.getInt("beepType", d.beep),
+            beepVolume = p.getInt("beepVolume", d.beepVolume),
+            voiceVolume = p.getInt("voiceVolume", d.voiceVolume),
             mode = Mode.entries.getOrElse(p.getInt("mode", 0)) { d.mode },
             whenPlaying = WhenPlaying.entries.getOrElse(p.getInt("playing", 0)) { d.whenPlaying },
             pauseUntil = p.getLong("pause", 0L),
@@ -61,8 +63,9 @@ object Store {
             .putInt("end", v.endMin)
             .putInt("interval", v.interval)
             .putInt("days", v.days)
-            .putInt("beep", v.beep)
-            .putInt("volume", v.volume)
+            .putInt("beepType", v.beep)
+            .putInt("beepVolume", v.beepVolume)
+            .putInt("voiceVolume", v.voiceVolume)
             .putInt("mode", v.mode.ordinal)
             .putInt("playing", v.whenPlaying.ordinal)
             .putLong("pause", v.pauseUntil)

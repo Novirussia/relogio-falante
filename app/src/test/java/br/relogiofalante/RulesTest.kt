@@ -70,7 +70,7 @@ class RulesTest {
     @Test fun somTocandoELigacao() {
         val normal = planFor(c, false, false)
         val low = planFor(c, true, false)
-        assertTrue(low.beep && low.voice && low.gain < normal.gain)
+        assertTrue(low.beep && low.voice && low.voiceGain < normal.voiceGain && low.beepGain < normal.beepGain)
         assertFalse(planFor(c.copy(whenPlaying = WhenPlaying.BEEP), true, false).voice)
         assertFalse(planFor(c.copy(whenPlaying = WhenPlaying.MUTE), true, false).beep)
         assertFalse(planFor(c, false, true).beep)
@@ -100,5 +100,22 @@ class RulesTest {
         assertNull(nextLocal(t("2026-12-29T12:00:00"), s.copy(sleepStart = 21 * 60, sleepEnd = 10 * 60)))
         assertEquals(12, alertsAwake(s.copy(sleepStart = 120, sleepEnd = 120)))
         assertEquals(ms("2026-12-30T06:00:00"), nextMillis(ms("2026-12-29T22:30:00"), z, c.copy(sleepOn = true, pauseUntil = ms("2026-12-30T03:00:00"))))
+    }
+
+    @Test fun faixaDoSonoNaLinhaDoTempo() {
+        assertEquals(listOf(240..479), sleepRuns(c.copy(sleepOn = true)))
+        assertEquals(emptyList<IntRange>(), sleepRuns(c))
+        val split = c.copy(startMin = 0, endMin = 0, sleepOn = true, sleepStart = 23 * 60, sleepEnd = 60)
+        assertEquals(listOf(0..59, 1380..1439), sleepRuns(split))
+    }
+
+    @Test fun bipeForteVozMediaEFoneProtegido() {
+        val p = planFor(c, false, false)
+        assertEquals(1f, p.beepGain, 0.001f)
+        assertTrue(p.voiceGain in 0.3f..0.6f)
+        assertTrue(planFor(c, false, false, phones = true).beepGain <= 0.3f)
+        // O triplo carrega bem mais energia que o bipe antigo.
+        fun rms(i: Int) = Beep.samples(i).let { s -> Math.sqrt(s.sumOf { it.toDouble() * it } / s.size) }
+        assertTrue(rms(0) > rms(1) * 1.3)
     }
 }

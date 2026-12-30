@@ -1,0 +1,10 @@
+<resources>
+    <style name="AppTheme" parent="@android:style/Theme.Material.NoActionBar">
+        <item name="android:windowBackground">@color/fundo</item>
+        <item name="android:statusBarColor">@color/fundo</item>
+        <item name="android:navigationBarColor">@color/fundo</item>
+        <item name="android:colorAccent">@color/destaque</item>
+        <!-- Impede o modo escuro forcado (Xiaomi e outros) de recolorir o app -->
+        <item name="android:forceDarkAllowed">false</item>
+    </style>
+</resources>

@@ -58,7 +58,7 @@ class SpeakService : Service() {
     private var player: MediaPlayer? = null
     private var busy = false
     private var test = false
-    private var plan = Plan(false, false, 0f)
+    private var plan = Plan(false, false, 0f, 0f)
     private var beepType = 0
 
     private var beepDone = false
@@ -78,7 +78,7 @@ class SpeakService : Service() {
         audio = getSystemService(AudioManager::class.java)
         val cfg = Store.load(this)
         beepType = cfg.beep
-        plan = planFor(cfg, audio.isMusicActive, micOrCall())
+        plan = planFor(cfg, audio.isMusicActive, micOrCall(), onPhones())
         if (!plan.beep && !plan.voice) {
             if (test) toast("Agora ele ficaria mudo (ligação, gravação ou som tocando)")
             finish()
@@ -105,16 +105,18 @@ class SpeakService : Service() {
         }
     }
 
-    /** O canal de alarme sai tambem no alto-falante; com fone, usa o canal de midia. */
-    private fun usage(): Int {
+    private fun onPhones(): Boolean {
         val phones = setOf(
             AudioDeviceInfo.TYPE_WIRED_HEADSET, AudioDeviceInfo.TYPE_WIRED_HEADPHONES,
             AudioDeviceInfo.TYPE_BLUETOOTH_A2DP, AudioDeviceInfo.TYPE_USB_HEADSET,
             AudioDeviceInfo.TYPE_HEARING_AID, AudioDeviceInfo.TYPE_BLE_HEADSET,
         )
-        val on = audio.getDevices(AudioManager.GET_DEVICES_OUTPUTS).any { it.type in phones }
-        return if (on) AudioAttributes.USAGE_MEDIA else AudioAttributes.USAGE_ALARM
+        return audio.getDevices(AudioManager.GET_DEVICES_OUTPUTS).any { it.type in phones }
     }
+
+    /** O canal de alarme sai tambem no alto-falante; com fone, usa o canal de midia. */
+    private fun usage() =
+        if (onPhones()) AudioAttributes.USAGE_MEDIA else AudioAttributes.USAGE_ALARM
 
     private fun play(file: File, speech: Boolean, then: () -> Unit) {
         player?.release()
@@ -128,7 +130,8 @@ class SpeakService : Service() {
                 ).build()
             )
             p.setDataSource(file.path)
-            p.setVolume(plan.gain, plan.gain)
+            val gain = if (speech) plan.voiceGain else plan.beepGain
+            p.setVolume(gain, gain)
             p.setOnCompletionListener { then() }
             p.setOnErrorListener { _, _, _ -> then(); true }
             p.prepare()

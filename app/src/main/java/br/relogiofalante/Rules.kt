@@ -26,6 +26,22 @@ fun asleep(c: Config, minuteOfDay: Int): Boolean {
     return c.sleepOn && (minuteOfDay - c.sleepStart + 1440) % 1440 < len
 }
 
+/** Trechos do periodo cobertos pelo sono, em minutos desde o inicio. */
+fun sleepRuns(c: Config): List<IntRange> {
+    val span = spanMinutes(c).let { if (it == 0) 1439 else it }
+    val runs = mutableListOf<IntRange>()
+    var from = -1
+    for (m in 0..span + 1) {
+        val quiet = m <= span && asleep(c, (c.startMin + m) % 1440)
+        if (quiet && from < 0) from = m
+        if (!quiet && from >= 0) {
+            runs += from until m
+            from = -1
+        }
+    }
+    return runs
+}
+
 /** Avisos do periodo que nao caem no sono. */
 fun alertsAwake(c: Config): Int =
     (0 until alertsPerWindow(c)).count { !asleep(c, (c.startMin + it * c.interval) % 1440) }
@@ -91,18 +107,22 @@ fun spokenTime(h: Int, m: Int): String {
     }
 }
 
-data class Plan(val beep: Boolean, val voice: Boolean, val gain: Float)
+data class Plan(val beep: Boolean, val voice: Boolean, val beepGain: Float, val voiceGain: Float)
+
+private const val OVER_OTHER_SOUND = 0.35f
+
+/** Teto do bipe no fone: o som sai colado no ouvido. */
+private const val MAX_PHONES_BEEP = 0.3f
+
+private fun gain(volume: Int): Float = (volume.coerceIn(0, 100) / 100f).let { it * it }
 
 /** Decide o que toca. Nunca pede para outro app pausar. */
-fun planFor(c: Config, soundActive: Boolean, micOrCall: Boolean): Plan {
-    val silent = Plan(false, false, 0f)
-    if (micOrCall) return silent
-    val v = c.volume.coerceIn(0, 100) / 100f
-    val full = v * v
-    if (!soundActive) return Plan(c.mode != Mode.VOICE, c.mode != Mode.BEEP, full)
-    return when (c.whenPlaying) {
-        WhenPlaying.LOW -> Plan(c.mode != Mode.VOICE, c.mode != Mode.BEEP, full * 0.35f)
-        WhenPlaying.BEEP -> Plan(true, false, full * 0.35f)
-        WhenPlaying.MUTE -> silent
-    }
+fun planFor(c: Config, soundActive: Boolean, micOrCall: Boolean, phones: Boolean = false): Plan {
+    val silent = Plan(false, false, 0f, 0f)
+    if (micOrCall || (soundActive && c.whenPlaying == WhenPlaying.MUTE)) return silent
+    val k = if (soundActive) OVER_OTHER_SOUND else 1f
+    val beepGain = (gain(c.beepVolume) * k).coerceAtMost(if (phones) MAX_PHONES_BEEP else 1f)
+    val voiceGain = gain(c.voiceVolume) * k
+    if (soundActive && c.whenPlaying == WhenPlaying.BEEP) return Plan(true, false, beepGain, voiceGain)
+    return Plan(c.mode != Mode.VOICE, c.mode != Mode.BEEP, beepGain, voiceGain)
 }
